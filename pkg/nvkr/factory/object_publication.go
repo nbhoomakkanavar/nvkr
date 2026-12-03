@@ -76,7 +76,16 @@ func validateObjectPublicationJob(plan *Plan, node Node, stage githubStage, job 
 		if !strings.HasPrefix(key, "NVKR_S3_") {
 			continue
 		}
-		if wantRole == "" || (key != "NVKR_S3_ROLE_ARN" || value != wantRole) && (key != ObjectBucketOwnerEnv || wantOwner == "" || value != wantOwner) {
+		switch key {
+		case ObjectBucketOwnerEnv:
+			if wantRole == "" || wantOwner == "" || value != wantOwner {
+				return e.New(e.CodeEngineCapability, "bucket owner binding must stay on its destination's publication jobs and match its configured reference")
+			}
+		case "NVKR_S3_ROLE_ARN":
+			if wantRole == "" || value != wantRole {
+				return e.New(e.CodeEngineCapability, "workload role must stay on its exact object publication job")
+			}
+		default:
 			return e.New(e.CodeEngineCapability, "workload role must stay on its exact object publication job")
 		}
 	}

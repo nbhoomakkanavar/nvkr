@@ -9,8 +9,8 @@ The source artifact and signature identities are unchanged; object metadata supp
 
 An S3 destination authors exactly one expected bucket owner: a literal `expectedBucketOwner`, or an
 `expectedBucketOwnerRef` naming a protected GitHub workflow variable so the account ID need not appear in a
-public repository. The generator binds that variable only on the destination's own publication job, the Plan
-records the variable name, and both GitHub publishers require exactly twelve digits before opening a session.
+public repository. The generator binds that variable only on that destination's publication jobs (the single
+job in full-mirror mode, the prepare and final phases in selective boot), the Plan records the variable name, and both GitHub publishers require exactly twelve digits before opening a session.
 `TestObjectStoreEnvironmentAdmission` (exactly-one, malformed, reserved and role-colliding references),
 `TestObjectPublicationBucketOwnerReference` (binding to the one publisher job, no literal in the workflow file,
 Plan identity and refusals of a missing, redirected or unplanned owner variable) and

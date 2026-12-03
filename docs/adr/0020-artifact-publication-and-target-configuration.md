@@ -279,8 +279,8 @@ origin; `addressing` is `virtual` or `path`. Omission selects the SDK's regional
 addressing. The role reference resolves a protected workflow variable, never a credential value in a Plan.
 The owner is a pin sent with every S3 call, not a credential. A literal is reviewed with the Environment and
 is part of the Plan identity. A reference keeps the account ID out of a public repository: the generator binds
-the named workflow variable on the one publication job that writes the destination, the Plan records only the
-variable name, and the publisher requires exactly twelve digits before it opens a session. Changing that
+the named workflow variable on each publication job of that destination (the single job in full-mirror mode,
+the prepare and final phase jobs in selective boot), the Plan records only the variable name, and the publisher requires exactly twelve digits before it opens a session. Changing that
 variable changes the pin without changing Plan bytes, so it is a protected-environment setting. The reference
 variable must differ from the role variable and from every reserved `GITHUB_` name. Only the generated GitHub publication jobs resolve an
 owner reference.

@@ -4,8 +4,10 @@
 package factory
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,6 +19,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
 func bearerBootPlan(t *testing.T) *Plan {
@@ -110,6 +113,55 @@ func TestBootGeneratedReaderBindingRefusesSubstitution(t *testing.T) {
 				t.Fatalf("refusal is not the reader binding check: %v", err)
 			}
 		})
+	}
+}
+
+func TestBootGeneratedWorkflowBindsReferencedOwnerOnBothPhases(t *testing.T) {
+	plan, _ := bootPlanFixtureWith(t, func(environment *definition.Environment) {
+		s3 := environment.Publication.ObjectStores[0].S3
+		s3.ExpectedBucketOwner, s3.ExpectedBucketOwnerRef = "", "github:S3_BUCKET_OWNER"
+	})
+	bundle, err := RenderGitHub(t.Context(), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateGitHubBundle(t.Context(), plan, bundle); err != nil {
+		t.Fatal("generated selective bundle with an owner reference failed its own admission", err)
+	}
+	document := decodeGitHubWorkflow(t, expandedGitHubWorkflow(t, bundle))
+	_, jobs, err := githubStages(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepare, final := jobs["prepare-boot/boot"], jobs["publish-boot/boot"]
+	if prepare == "" || final == "" || prepare == final {
+		t.Fatal("selective phases do not own separate jobs")
+	}
+	const owner = "${{ vars['S3_BUCKET_OWNER'] }}"
+	for id, job := range document.Jobs {
+		phase := id == prepare || id == final
+		if (job.Env[ObjectBucketOwnerEnv] == owner) != phase || (!phase && job.Env[ObjectBucketOwnerEnv] != "") {
+			t.Fatalf("job %s has the wrong bucket owner scope", id)
+		}
+		for _, step := range job.Steps {
+			if _, present := step.Env[ObjectBucketOwnerEnv]; present {
+				t.Fatalf("step in %s rebinds the bucket owner", id)
+			}
+		}
+	}
+	// Omitting the binding from one phase is refused, not just from both.
+	original := bundle.Files[bundle.WorkflowPath]
+	replaced := bytes.Replace(original, []byte(ObjectBucketOwnerEnv+":"), []byte("X_BUCKET_OWNER:"), 1)
+	if bytes.Equal(replaced, original) {
+		t.Fatal("mutation changed nothing; the rendered workflow no longer binds the owner")
+	}
+	mutated := *bundle
+	mutated.Files = maps.Clone(bundle.Files)
+	mutated.Files[bundle.WorkflowPath], mutated.WorkflowDigest = replaced, pipeline.FileDigest(replaced)
+	err = ValidateGitHubBundle(t.Context(), plan, &mutated)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if !strings.Contains(err.Error(), "bucket owner") {
+		t.Fatalf("refusal is not the owner-binding check: %v", err)
 	}
 }
 

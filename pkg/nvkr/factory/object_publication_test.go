@@ -167,8 +167,8 @@ func TestObjectPublicationBucketOwnerReference(t *testing.T) {
 		reason string
 	}{
 		{"missing reference", referenced, ObjectBucketOwnerEnv + ":", "X_BUCKET_OWNER:", "differs from its configured reference"},
-		{"other variable", referenced, "vars[''S3_BUCKET_OWNER'']", "vars[''OTHER_OWNER'']", "workload role must stay"},
-		{"unplanned owner", literal, "      NVKR_S3_ROLE_ARN:", "      " + ObjectBucketOwnerEnv + ": '123456789012'\n      NVKR_S3_ROLE_ARN:", "workload role must stay"},
+		{"other variable", referenced, "vars[''S3_BUCKET_OWNER'']", "vars[''OTHER_OWNER'']", "bucket owner binding must stay"},
+		{"unplanned owner", literal, "      NVKR_S3_ROLE_ARN:", "      " + ObjectBucketOwnerEnv + ": '123456789012'\n      NVKR_S3_ROLE_ARN:", "bucket owner binding must stay"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			bundle, _, _ := render(test.plan)

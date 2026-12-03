@@ -5,12 +5,15 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
 
 	"github.com/dsx-ai-factory/nvkr/internal/readbudget"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
@@ -28,6 +31,61 @@ func bootPhaseRequestFixture(t *testing.T, selection definition.BootSelection, l
 		t.Fatal(err)
 	}
 	return BootPhaseRequest{Selection: selection, Destination: destination, Limits: limits, ReadBytes: minimum}
+}
+
+func TestBootPhaseComparesExpectedBucketOwnerBeforeOpeningStore(t *testing.T) {
+	selection, _, _, limits := bootTransferFixture(t)
+	literal := bootPhaseRequestFixture(t, selection, limits, "https://boot.example.test")
+	referenced := literal
+	s3 := *literal.Destination.S3
+	s3.ExpectedBucketOwner, s3.ExpectedBucketOwnerRef = "", "github:BOOT_OWNER"
+	referenced.Destination.S3 = &s3
+	options := func(owner string) S3ObjectStoreOptions {
+		return S3ObjectStoreOptions{Region: s3.Region, Endpoint: s3.Endpoint, Bucket: s3.Bucket, Prefix: s3.Prefix, Addressing: s3.Addressing,
+			ExpectedBucketOwner: owner, OperationTimeout: 60 * time.Second,
+			Credentials: &aws.Credentials{AccessKeyID: "SYNTHETICACCESS", SecretAccessKey: "synthetic-secret", SessionToken: "synthetic-token", CanExpire: true, Expires: time.Now().Add(time.Hour)}}
+	}
+	for _, tc := range []struct {
+		name    string
+		request BootPhaseRequest
+		owner   string
+		code    e.Code
+		message string
+	}{
+		// The message pins the refusal to the Plan comparison itself; the same code
+		// can come from later steps, so a code alone would not notice its removal.
+		{"literal differs from the Plan", literal, "210987654321", e.CodeVerifyFailed, "runtime destination differs"},
+		{"literal missing", literal, "", e.CodeVerifyFailed, "runtime destination differs"},
+		{"reference unresolved", referenced, "", e.CodeUsage, "twelve-digit expected bucket owner"},
+		{"reference short", referenced, "12345678901", e.CodeUsage, "twelve-digit expected bucket owner"},
+		{"reference not digits", referenced, "12345678901x", e.CodeUsage, "twelve-digit expected bucket owner"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opened := false
+			err := WithBootPhase(t.Context(), tc.request, options(tc.owner), BootReaderCredential{}, func(context.Context, *BootPhase) error { opened = true; return nil })
+			assertRegistryCode(t, err, tc.code)
+			if err == nil || !strings.Contains(err.Error(), tc.message) {
+				t.Fatalf("error %v does not carry %q", err, tc.message)
+			}
+			if opened {
+				t.Fatal("refused owner opened the phase")
+			}
+		})
+	}
+	// A reference accepts any resolved twelve-digit owner past the Plan comparison.
+	// Neither the literal check nor the digit check refuses it, so the guard is
+	// passed and the error, if any, comes from the store that follows it.
+	for _, owner := range []string{"210987654321", "123456789012"} {
+		t.Run("reference passes the guard "+owner, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			err := WithBootPhase(ctx, referenced, options(owner), BootReaderCredential{}, func(context.Context, *BootPhase) error { return nil })
+			var coded *e.Error
+			if errors.As(err, &coded) && (coded.Code == e.CodeVerifyFailed || coded.Code == e.CodeUsage) {
+				t.Fatalf("referenced owner was refused at the admission guard: %v", err)
+			}
+		})
+	}
 }
 
 func TestBootPhaseRejectsForeignContextsAndJoinsUnfinishedWork(t *testing.T) {

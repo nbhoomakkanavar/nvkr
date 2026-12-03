@@ -303,6 +303,9 @@ Operators provide:
 
 - The protected `nvkr-release` variable named by `roleRef`, holding the writer role ARN. Role trust, S3 and
   KMS permissions follow [Required S3 copy](#required-s3-copy).
+- When the destination authors `expectedBucketOwnerRef`, the protected `nvkr-release` variable it names,
+  holding the twelve-digit account ID that owns the bucket. Both phase jobs bind it; a literal
+  `expectedBucketOwner` needs no variable.
 - The secret named by `serving.credentialRef` when `readerMode: bearer`. It reaches only the two phase jobs
   and is sent to the serving origin, so it must be a dedicated reader secret. Validation refuses any
   `NVKR_` secret and any credential the Environment already binds, such as the registry writer.
